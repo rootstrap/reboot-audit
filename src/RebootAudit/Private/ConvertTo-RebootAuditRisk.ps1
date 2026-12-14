@@ -87,13 +87,22 @@ function ConvertTo-RebootAuditRisk {
         $risk.EffectiveUptimeSource = 'ColdBootEvent'
     }
     elseif ($logCovered) {
-        # Boot events were read but none was a cold boot: the last real restart is older than the window.
-        $minimum = [double]$risk.HistoryDays
-        if ($null -ne $risk.ReportedUptimeDays -and $risk.ReportedUptimeDays -gt $minimum) { $minimum = $risk.ReportedUptimeDays }
-        $restartBy = $now.AddDays(-$minimum)
-        $risk.EffectiveUptimeDays = $minimum
-        $risk.EffectiveUptimeIsMinimum = $true
-        $risk.EffectiveUptimeSource = 'NoColdBootInHistory'
+        # Boot events were read but none was a cold boot, so the last real restart happened before
+        # the oldest boot the log still proves: the oldest boot event read (the System log may have
+        # wrapped inside the window, so the window length itself proves nothing) or LastBootUpTime.
+        $provenSince = $null
+        foreach ($bootEvent in @(& $get 'BootEvents')) {
+            if ($null -eq $bootEvent) { continue }
+            $time = ConvertTo-RebootAuditUtc -Value (Get-RebootAuditPropertyValue -InputObject $bootEvent -Name 'TimeCreated')
+            if ($null -ne $time -and ($null -eq $provenSince -or $time -lt $provenSince)) { $provenSince = $time }
+        }
+        if ($null -ne $lastBoot -and ($null -eq $provenSince -or $lastBoot -lt $provenSince)) { $provenSince = $lastBoot }
+        if ($null -ne $provenSince) {
+            $restartBy = $provenSince
+            $risk.EffectiveUptimeDays = & $days $provenSince $now
+            $risk.EffectiveUptimeIsMinimum = $true
+            $risk.EffectiveUptimeSource = 'NoColdBootInHistory'
+        }
     }
     elseif ($fastStartup -eq $false -and $null -ne $lastBoot) {
         # Boot events unreadable; without Fast Startup the reported boot time is a real boot.
@@ -105,7 +114,9 @@ function ConvertTo-RebootAuditRisk {
     }
 
     if ($null -ne $risk.EffectiveUptimeDays) {
-        $risk.NoRealRestartInDays = $risk.EffectiveUptimeDays -gt $Threshold.NoRealRestartDays
+        $over = $risk.EffectiveUptimeDays -gt $Threshold.NoRealRestartDays
+        # A minimum below the threshold does not prove the host restarted recently.
+        if ($over -or $risk.EffectiveUptimeIsMinimum -ne $true) { $risk.NoRealRestartInDays = $over }
     }
     # InstalledOn is a date without a time, so only a later calendar day counts.
     if ($null -ne $hotfixOn -and $null -ne $restartBy) {

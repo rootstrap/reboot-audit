@@ -10,8 +10,9 @@ function Measure-RebootRisk {
         event 27 type 0x0), which Fast Startup hides behind a recent-looking boot:
         - EffectiveUptimeSource 'ColdBootEvent': from the newest cold boot event.
         - 'NoColdBootInHistory': events were read but none in the HistoryDays window was a cold boot.
-          EffectiveUptimeDays is then a minimum (EffectiveUptimeIsMinimum = $true): the larger of
-          HistoryDays and the reported uptime. This assumes the System log covers the window: when
+          EffectiveUptimeDays is then a minimum (EffectiveUptimeIsMinimum = $true): the age of the
+          oldest boot the log still proves (the oldest boot event read, or LastBootUpTime if older).
+          The window length is not used, because the System log may have wrapped inside it. When
           no boot event at all was found although LastBootUpTime is inside the window, the events
           are treated as unreadable (next rule).
         - 'LastBootUpTime': events could not be read and Fast Startup is off, so the reported boot is real.
@@ -25,9 +26,12 @@ function Measure-RebootRisk {
         - PendingRebootOverDays: a reboot has been pending for more than -PendingRebootDays. The
           start is RebootPendingSince, or else the newest hotfix install date when the host was
           patched but not restarted; with neither the flag is $null.
-        - NoRealRestartInDays: EffectiveUptimeDays is more than -NoRealRestartDays.
+        - NoRealRestartInDays: EffectiveUptimeDays is more than -NoRealRestartDays ($null when only a
+          minimum uptime is known and it is not above the threshold).
         - PatchedButNotRebooted: the newest hotfix was installed on a later day than the last real restart
-          ($null when only a minimum uptime is known and the hotfix is older than that).
+          ($null when only a minimum uptime is known and the hotfix is older than that). InstalledOn
+          is the host's local calendar date while restart times are UTC, so for a restart within the
+          host's UTC offset of midnight the day comparison can be off by one.
         Flags lists the risk flags that are $true (HibernateDisabled is not a risk).
 
         Severity:

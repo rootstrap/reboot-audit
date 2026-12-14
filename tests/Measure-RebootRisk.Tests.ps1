@@ -35,6 +35,14 @@ BeforeAll {
         }
     }
 
+    # Kernel-Boot 27 events as Get-RebootState returns them: one per boot, days before $script:Now.
+    function Get-TestBootEvent {
+        param([double[]]$DaysAgo, [int]$BootType = 1)
+        foreach ($day in $DaysAgo) {
+            [pscustomobject]@{ TimeCreated = $script:Now.AddDays(-$day); BootType = $BootType }
+        }
+    }
+
     function Get-TestRisk {
         param([hashtable]$Data = @{}, [hashtable]$Parameters = @{})
         Get-TestState -Data $Data | Measure-RebootRisk @Parameters
@@ -73,9 +81,9 @@ Describe 'Measure-RebootRisk' {
             $risk.LastRealRestart | Should -Be $script:Now.AddDays(-20.34)
         }
 
-        It 'reports at least the history window when no cold boot was logged in it' {
-            $risk = Get-TestRisk -Data @{ FastStartupEnabled = $true; LastBootUpTime = $script:Now.AddDays(-2); LastColdBoot = $null; ColdBootCount = 0; FastStartupBootCount = 9 }
-            $risk.EffectiveUptimeDays | Should -Be 60
+        It 'reports the age of the oldest logged boot as a minimum when no cold boot was logged' {
+            $risk = Get-TestRisk -Data @{ FastStartupEnabled = $true; LastBootUpTime = $script:Now.AddDays(-2); LastColdBoot = $null; ColdBootCount = 0; FastStartupBootCount = 3; BootEvents = @(Get-TestBootEvent -DaysAgo 2, 20, 58.5) }
+            $risk.EffectiveUptimeDays | Should -Be 58.5
             $risk.EffectiveUptimeIsMinimum | Should -BeTrue
             $risk.EffectiveUptimeSource | Should -Be 'NoColdBootInHistory'
             $risk.LastRealRestart | Should -BeNullOrEmpty
@@ -97,6 +105,33 @@ Describe 'Measure-RebootRisk' {
             $on = Get-TestRisk -Data @{ FastStartupEnabled = $true; LastBootUpTime = $script:Now.AddDays(-5); LastColdBoot = $null; ColdBootCount = 0 }
             $on.EffectiveUptimeDays | Should -BeNullOrEmpty
             $on.NoRealRestartInDays | Should -BeNullOrEmpty
+        }
+
+        It 'does not claim the whole history window when the log wrapped part-way through it' {
+            # The log keeps only ~15 days of boots; the real restart (18 days ago) and the hotfix
+            # (20 days ago, before that restart) are older than what the log proves.
+            $risk = Get-TestRisk -Data @{ FastStartupEnabled = $true; HibernateEnabled = $true; LastBootUpTime = $script:Now.AddDays(-1); LastColdBoot = $null; ColdBootCount = 0; FastStartupBootCount = 5; BootEvents = @(Get-TestBootEvent -DaysAgo 1, 4, 8, 11, 15); LatestHotFixInstalledOn = $script:Now.Date.AddDays(-20) }
+            $risk.EffectiveUptimeDays | Should -Be 15
+            $risk.EffectiveUptimeIsMinimum | Should -BeTrue
+            $risk.EffectiveUptimeSource | Should -Be 'NoColdBootInHistory'
+            $risk.NoRealRestartInDays | Should -BeTrue
+            $risk.PatchedButNotRebooted | Should -BeNullOrEmpty
+            $risk.Severity | Should -Be 'Medium'
+        }
+
+        It 'leaves NoRealRestartInDays unknown when the proven minimum is below the threshold' {
+            $risk = Get-TestRisk -Data @{ FastStartupEnabled = $true; LastBootUpTime = $script:Now.AddDays(-1); LastColdBoot = $null; ColdBootCount = 0; FastStartupBootCount = 2; BootEvents = @(Get-TestBootEvent -DaysAgo 1, 6) }
+            $risk.EffectiveUptimeDays | Should -Be 6
+            $risk.EffectiveUptimeIsMinimum | Should -BeTrue
+            $risk.NoRealRestartInDays | Should -BeNullOrEmpty
+            $risk.Severity | Should -Be 'Low'
+        }
+
+        It 'uses LastBootUpTime as the proven minimum when the boot events carry no times' {
+            $risk = Get-TestRisk -Data @{ FastStartupEnabled = $true; LastBootUpTime = $script:Now.AddDays(-2); LastColdBoot = $null; ColdBootCount = 0; FastStartupBootCount = 3 }
+            $risk.EffectiveUptimeDays | Should -Be 2
+            $risk.EffectiveUptimeIsMinimum | Should -BeTrue
+            $risk.NoRealRestartInDays | Should -BeNullOrEmpty
         }
 
         It 'falls back to LastBootUpTime when events are unreadable and Fast Startup is off' {
@@ -199,13 +234,13 @@ Describe 'Measure-RebootRisk' {
         }
 
         It 'PatchedButNotRebooted is set when no cold boot was logged since before the hotfix' {
-            $risk = Get-TestRisk -Data @{ LastColdBoot = $null; ColdBootCount = 0; FastStartupBootCount = 4; LatestHotFixInstalledOn = $script:Now.Date.AddDays(-4) }
+            $risk = Get-TestRisk -Data @{ LastColdBoot = $null; ColdBootCount = 0; FastStartupBootCount = 4; BootEvents = @(Get-TestBootEvent -DaysAgo 3, 10, 20, 30); LatestHotFixInstalledOn = $script:Now.Date.AddDays(-4) }
             $risk.PatchedButNotRebooted | Should -BeTrue
             $risk.Severity | Should -Be 'High'
         }
 
         It 'PatchedButNotRebooted is $null when the hotfix is older than a minimum uptime' {
-            $risk = Get-TestRisk -Data @{ LastColdBoot = $null; ColdBootCount = 0; FastStartupBootCount = 4; LatestHotFixInstalledOn = $script:Now.Date.AddDays(-70) }
+            $risk = Get-TestRisk -Data @{ LastColdBoot = $null; ColdBootCount = 0; FastStartupBootCount = 4; BootEvents = @(Get-TestBootEvent -DaysAgo 3, 10, 30, 59); LatestHotFixInstalledOn = $script:Now.Date.AddDays(-70) }
             $risk.EffectiveUptimeIsMinimum | Should -BeTrue
             $risk.PatchedButNotRebooted | Should -BeNullOrEmpty
         }

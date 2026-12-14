@@ -12,7 +12,9 @@ Export-ModuleMember -Function @(
     'Export-RebootRiskBaseline',
     'Get-RebootAuditInfo',
     'Get-RebootAuditTarget',
+    'Get-RebootRemediation',
     'Get-RebootRiskSummary',
     'Get-RebootState',
+    'Invoke-RebootAudit',
     'Measure-RebootRisk'
 )

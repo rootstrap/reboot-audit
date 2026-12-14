@@ -65,3 +65,30 @@ $later | Measure-RebootRisk | Compare-RebootRiskBaseline -BaselinePath .\baselin
 - `Severity`: **High** = the reboot has been pending too long, or there has been no real restart for too long while a reboot is pending or a hotfix waits for a restart. **Medium** = any one of `NoRealRestartInDays`, `PatchedButNotRebooted` or `PendingReboot`. **Low** = Fast Startup on. **OK** = no risk flag. **Unknown** = the host could not be read.
 
 `Get-RebootRiskSummary` reports hosts scanned / OK / failed, % with Fast Startup on, the fleet real cold-boot rate (cold boots / all event-27 boots, hibernate resumes included), the count of hosts per flag and severity, and the top offenders by effective uptime. `Compare-RebootRiskBaseline` labels each host `NewOffender`, `Fixed`, `Worse`, `Improved`, `StillOffender`, `OK`, `Unknown` (unreachable now) or `NotScanned`. An offender is a host with severity Low or higher. Unreachable and missing hosts are never counted as fixed.
+
+### One command: reports and CI-style checks
+
+```powershell
+# Discovery + collection + analysis, then CSV / JSON / HTML into one folder
+Invoke-RebootAudit -SearchBase 'OU=Workstations,DC=contoso,DC=com' -OutputPath C:\Reports\RebootAudit
+
+# Scheduled task / CI check: reports are written first, then the command fails when any host is High
+Invoke-RebootAudit -Path .\pcs.txt -HistoryDays 30 -NoRealRestartDays 21 -FailOn High
+```
+
+`Invoke-RebootAudit` takes the main parameters of `Get-RebootAuditTarget` (`-ComputerName`, `-Path`, `-ActiveDirectory`, `-SearchBase`, `-LdapFilter`, `-StaleDays`, `-IncludeServers`, `-WorkstationsOnly`), `Get-RebootState` (`-Credential`, `-HistoryDays`, `-ThrottleLimit`, `-TimeoutSeconds`) and `Measure-RebootRisk` (`-PendingRebootDays`, `-NoRealRestartDays`, `-ConfigPath`). It writes to `-OutputPath` (default `.\RebootAudit-<yyyyMMdd-HHmmss>`):
+
+- `reboot-audit.csv`: one row per host with severity, flags, effective and reported uptime, Fast Startup values, each pending-reboot signal and patch context. Dates are ISO 8601 UTC.
+- `reboot-audit.json`: everything: run metadata, thresholds, fleet summary and the full risk and state objects per host, boot and shutdown events included.
+- `reboot-audit.html`: a single self-contained file (no CDN or other external assets) with summary cards (Fast Startup %, real cold-boot rate, pending reboots, no real restart, severities), a sortable host table and per-host details.
+
+It returns a `RebootAudit.AuditResult` with the file paths, the summary and the risks. With `-FailOn Low|Medium|High`, it throws a terminating error (ErrorId `RebootAudit.FailOn`) when any host has that severity or a higher one, after the reports are written; run from `pwsh -File` / `powershell -File`, the exit code is then 1. Hosts that could not be read never trip `-FailOn`; check `Summary.HostsFailed` for those. The credential is never written to the reports.
+
+### Remediation guidance (printed, never applied)
+
+```powershell
+Get-RebootRemediation                                   # readable text
+Get-RebootRemediation -Topic Intune -Format Object      # objects; .Sample holds the script sample
+```
+
+Covers the GPO (Computer Configuration > Administrative Templates > System > Shutdown > Require use of fast startup = Disabled) and its caveats, `powercfg /h off` notes, the Intune Settings catalog setting with a detection / remediation script sample, the `HiberbootEnabled` registry values and restart deadline policies. RebootAudit only prints this guidance; it runs none of it.

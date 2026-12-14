@@ -8,5 +8,6 @@ foreach ($file in @($private + $public)) {
 }
 
 Export-ModuleMember -Function @(
-    'Get-RebootAuditInfo'
+    'Get-RebootAuditInfo',
+    'Get-RebootAuditTarget'
 )

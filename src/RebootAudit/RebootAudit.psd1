@@ -9,9 +9,13 @@
     PowerShellVersion    = '5.1'
     CompatiblePSEditions = @('Desktop', 'Core')
     FunctionsToExport    = @(
+        'Compare-RebootRiskBaseline'
+        'Export-RebootRiskBaseline'
         'Get-RebootAuditInfo'
         'Get-RebootAuditTarget'
+        'Get-RebootRiskSummary'
         'Get-RebootState'
+        'Measure-RebootRisk'
     )
     CmdletsToExport      = @()
     VariablesToExport    = @()

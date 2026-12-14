@@ -42,3 +42,26 @@ Get-RebootAuditTarget -SearchBase 'OU=Workstations,DC=contoso,DC=com' |
 | Patch context | `OSCaption`, `OSBuildNumber`, `OSUBR`, `LatestHotFixId`, `LatestHotFixInstalledOn` |
 
 Signals are `$true`, `$false` or `$null` (could not be read, listed in `Message`). Hosts are read with CIM over WinRM, falling back to CIM over DCOM; the local machine is read without remoting. Registry values come from `StdRegProv` and events from `Win32_NTLogEvent` over the same connection, so no extra firewall rules are needed. Hosts run in parallel (`-ThrottleLimit`, default 16) with a per-host `-TimeoutSeconds` (default 300). The credential is only passed to the CIM session and is never stored. Nothing is changed on the hosts.
+
+### Analyze: effective uptime, risk flags, fleet summary, baseline diff
+
+```powershell
+$risks = Get-RebootAuditTarget -SearchBase 'OU=Workstations,DC=contoso,DC=com' | Get-RebootState | Measure-RebootRisk
+$risks | Where-Object Severity -in 'High', 'Medium' | Sort-Object EffectiveUptimeDays -Descending
+$risks | Get-RebootRiskSummary -Top 20
+
+# Thresholds: parameters win over a .json or .psd1 config file, which wins over the defaults (7 / 14 days)
+$states | Measure-RebootRisk -ConfigPath .\thresholds.json -NoRealRestartDays 30
+
+# Baseline now, diff later
+$risks | Export-RebootRiskBaseline -Path .\baseline.json
+$later | Measure-RebootRisk | Compare-RebootRiskBaseline -BaselinePath .\baseline.json | Where-Object Change -in 'NewOffender', 'Worse', 'Fixed'
+```
+
+`Measure-RebootRisk` returns one `RebootAudit.Risk` per host. Ages are measured from the time the host was read (`CollectedAt`):
+
+- `EffectiveUptimeDays`: days since the last **real** restart, meaning the newest cold boot or restart (Kernel-Boot event 27, type 0x0). If no cold boot was logged in the history window, it shows the window length (or the reported uptime, if longer) as a minimum (`EffectiveUptimeIsMinimum`). `ReportedUptimeDays` (from `LastBootUpTime`) is kept for comparison.
+- Flags (`$true` / `$false` / `$null` when unknown): `FastStartupEnabled`, `PendingReboot`, `PendingRebootOverDays` (`-PendingRebootDays`, default 7), `NoRealRestartInDays` (`-NoRealRestartDays`, default 14), `PatchedButNotRebooted` (the newest hotfix was installed on a later day than the last real restart), and `HibernateDisabled` (informational only: Fast Startup cannot run).
+- `Severity`: **High** = the reboot has been pending too long, or there has been no real restart for too long while a reboot is pending or a hotfix waits for a restart. **Medium** = any one of `NoRealRestartInDays`, `PatchedButNotRebooted` or `PendingReboot`. **Low** = Fast Startup on. **OK** = no risk flag. **Unknown** = the host could not be read.
+
+`Get-RebootRiskSummary` reports hosts scanned / OK / failed, % with Fast Startup on, the fleet real cold-boot rate (cold boots / all event-27 boots, hibernate resumes included), the count of hosts per flag and severity, and the top offenders by effective uptime. `Compare-RebootRiskBaseline` labels each host `NewOffender`, `Fixed`, `Worse`, `Improved`, `StillOffender`, `OK`, `Unknown` (unreachable now) or `NotScanned`. An offender is a host with severity Low or higher. Unreachable and missing hosts are never counted as fixed.

@@ -1,0 +1,7 @@
+testResults.xml
+*.log
+out/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

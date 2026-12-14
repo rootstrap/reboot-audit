@@ -26,6 +26,27 @@ Describe 'README' {
         $readme | Should -Match ([regex]::Escape('examples/thresholds.json'))
         $readme | Should -Match ([regex]::Escape('https://www.reddit.com/r/sysadmin/comments/1ykavdk/'))
     }
+
+    It 'uses only existing parameters of RebootAudit commands in its examples' {
+        $readme = $script:ReadmeLines -join "`n"
+        $blocks = [regex]::Matches($readme, '(?s)```powershell\n(.*?)```') | ForEach-Object { $_.Groups[1].Value }
+        $commands = @(Get-Command -Module RebootAudit)
+        $checked = 0
+        foreach ($block in $blocks) {
+            $tokens = $null
+            $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseInput($block, [ref]$tokens, [ref]$errors)
+            foreach ($call in $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+                $command = $commands | Where-Object { $_.Name -eq $call.GetCommandName() }
+                if (-not $command) { continue }
+                foreach ($parameter in $call.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] }) {
+                    "$($command.Name) -$($parameter.ParameterName)" | Should -BeIn @($command.Parameters.Keys | ForEach-Object { "$($command.Name) -$_" })
+                    $checked++
+                }
+            }
+        }
+        $checked | Should -BeGreaterThan 10
+    }
 }
 
 Describe 'Examples' {

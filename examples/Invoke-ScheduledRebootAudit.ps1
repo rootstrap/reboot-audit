@@ -31,10 +31,11 @@ Import-Module -Name RebootAudit
 $stamp = (Get-Date).ToString('yyyy-MM-dd_HHmm')
 $auditArgs = @{
     SearchBase = $SearchBase
-    ConfigPath = $ConfigPath
     OutputPath = Join-Path -Path $ReportRoot -ChildPath $stamp
     FailOn     = $FailOn
 }
+# Use the thresholds file when it was copied next to this script; otherwise the defaults (7 / 14 days).
+if (Test-Path -LiteralPath $ConfigPath -PathType Leaf) { $auditArgs.ConfigPath = $ConfigPath }
 # Throws (exit code 1) after the reports are written when a host is at $FailOn or higher.
 $result = Invoke-RebootAudit @auditArgs
 Write-Output "Report: $($result.HtmlPath)"

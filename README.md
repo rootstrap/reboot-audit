@@ -54,7 +54,7 @@ Open `reboot-audit.html` in the output folder. `reboot-audit.csv` and `reboot-au
 ## Requirements and permissions
 
 - **PowerShell**: Windows PowerShell 5.1 or PowerShell 7+ on the machine that runs the audit. Targets are Windows 10 / 11 (servers are skipped by AD discovery unless `-IncludeServers`).
-- **Admin on the targets**: the account running the audit (or `-Credential`) must be a local administrator on each target, to read the registry over WMI (`StdRegProv`) and the System event log. For the local machine, run an elevated session.
+- **Admin on the targets**: the account running the audit (or `-Credential`) must be a local administrator on each target, to read the registry over WMI (`StdRegProv`) and the System event log. For the local machine, run it from an elevated session so every value can be read.
 - **WinRM or DCOM reachable**: hosts are read with CIM over WinRM (TCP 5985) and, if that fails, CIM over DCOM (RPC, TCP 135 + dynamic ports). No agent and no extra firewall rules beyond one of these.
 - **Event Log read**: the System log (Kernel-Boot 27, Kernel-General 12/13, User32 1074) must be readable over WMI, which local admins can do. Keep the System log large enough to cover `-HistoryDays` (default 60).
 - **Active Directory discovery** (`-SearchBase`, `-ActiveDirectory`, `-LdapFilter`): any domain account that can read computer objects. Plain LDAP, no RSAT or ActiveDirectory module needed.
@@ -89,7 +89,7 @@ Get-RebootAuditTarget -SearchBase 'OU=Workstations,DC=contoso,DC=com' | Get-Rebo
     Where-Object Change -in 'NewOffender', 'Worse', 'Fixed'
 ```
 
-Scheduled task with `-FailOn`: the reports are written first, then the run fails (exit code 1 with `-File`) when any host is at that severity or higher, so the task history or CI job turns red. [examples/Invoke-ScheduledRebootAudit.ps1](examples/Invoke-ScheduledRebootAudit.ps1) is a ready wrapper. Run it as an account that is admin on the targets, such as a gMSA, so no password is stored:
+Scheduled task with `-FailOn`: the reports are written first, then the run fails (exit code 1 with `-File`) when any host is at that severity or higher, so the task history or CI job turns red. [examples/Invoke-ScheduledRebootAudit.ps1](examples/Invoke-ScheduledRebootAudit.ps1) is a ready wrapper; copy it with `thresholds.json` (optional) to `C:\RebootAudit\`. Run it as an account that is admin on the targets, such as a gMSA, so no password is stored:
 
 ```powershell
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\RebootAudit\Invoke-ScheduledRebootAudit.ps1 -SearchBase "OU=Workstations,DC=contoso,DC=com" -FailOn High'
@@ -133,7 +133,7 @@ Topics: **GroupPolicy** (Computer Configuration > Administrative Templates > Sys
 - **Event log retention.** Boot history only goes back as far as the System log does. If no cold boot is left in the log, the effective uptime is a minimum (shown as `>=` / `EffectiveUptimeIsMinimum`), and some flags stay unknown.
 - **Hotfix dates are days, not times.** `InstalledOn` is a local date and restart times are UTC, so "patched but not rebooted" can be off by a day for a restart near midnight within the host's UTC offset.
 - **Unreachable hosts** (offline, firewalled, access denied) are reported as `Unknown` and never trip `-FailOn`. Check `Summary.HostsFailed` or the `Status` column.
-- **Windows only on the targets.** Collection needs WinRM or DCOM; running the module on Linux or macOS is only useful for tests and for analyzing saved results.
+- **Windows only.** Collection needs CIM over WinRM or DCOM from a Windows machine; on Linux or macOS the module is only useful for tests and for analyzing saved results.
 - **Pending-reboot signals are heuristics** used by Windows and ConfigMgr; a third-party patch tool with its own reboot flag is not detected.
 - **Not on the PowerShell Gallery yet.** The manifest is Gallery-ready; for now install from a release zip or from source.
 

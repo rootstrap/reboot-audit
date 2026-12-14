@@ -27,7 +27,7 @@ jobs:
       - name: Check that the tag matches the manifest version
         run: |
           $version = (Import-PowerShellDataFile -Path ./src/RebootAudit/RebootAudit.psd1).ModuleVersion
-          $tag = '${{ github.ref_name }}'
+          $tag = $env:GITHUB_REF_NAME
           if ($tag -ne "v$version") { throw "Tag '$tag' does not match the manifest version 'v$version'." }
       - name: Package the module
         run: ./build.ps1 -Task Package -OutputPath ./out

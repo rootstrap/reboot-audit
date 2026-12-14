@@ -34,12 +34,16 @@ function Invoke-Lint {
 }
 
 function Invoke-Test {
-    Import-Module -Name Pester -MinimumVersion 5.0 -MaximumVersion 5.99.99 -ErrorAction Stop
     $data = Import-PowerShellDataFile -Path (Join-Path -Path $PSScriptRoot -ChildPath 'tests/PesterConfiguration.psd1')
     $config = New-PesterConfiguration -Hashtable $data
     $config.Run.Path = Join-Path -Path $PSScriptRoot -ChildPath 'tests'
     $config.TestResult.OutputPath = Join-Path -Path $PSScriptRoot -ChildPath 'testResults.xml'
     Invoke-Pester -Configuration $config
+}
+
+# Load Pester 5 before anything else so command auto-discovery (e.g. during lint) cannot load another major version first.
+if ($Task -in @('Test', 'All')) {
+    Import-Module -Name Pester -MinimumVersion 5.0 -MaximumVersion 5.99.99 -ErrorAction Stop
 }
 
 if ($Task -in @('Lint', 'All')) { Invoke-Lint }

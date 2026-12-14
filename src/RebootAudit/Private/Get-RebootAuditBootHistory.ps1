@@ -4,7 +4,7 @@ function Get-RebootAuditBootHistory {
         Reads the boot and shutdown history of one host from the System event log.
     .DESCRIPTION
         - Microsoft-Windows-Kernel-Boot 27: boot type of every start (cold boot, Fast Startup, hibernate resume).
-        - Microsoft-Windows-Kernel-General 12 / 13: the kernel started / shut down (full start and stop only).
+        - Microsoft-Windows-Kernel-General 12 / 13: the kernel started / shut down.
         - User32 1074: a user or process initiated a restart or a shutdown.
     #>
     [CmdletBinding()]

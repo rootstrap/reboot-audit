@@ -38,17 +38,21 @@ function Invoke-RebootAuditCimMethod {
     $result = Invoke-CimMethod @cimArgs
     if ($null -eq $result) { return }
 
-    # Use reflection rather than CIM type literals so this file also loads where CIM is absent.
+    # Invoke-CimMethod usually emits a PSObject with ReturnValue and the out parameters as
+    # properties; a raw CimMethodResult is handled too, via reflection rather than CIM type
+    # literals so this file also loads where CIM is absent.
     $values = [ordered]@{ ReturnValue = $null }
-    $returnProperty = $result.GetType().GetProperty('ReturnValue')
-    if ($returnProperty) {
-        $returnValue = $returnProperty.GetValue($result)
-        if ($null -ne $returnValue) { $values.ReturnValue = $returnValue.Value }
-    }
     $outProperty = $result.GetType().GetProperty('OutParameters')
     if ($outProperty) {
+        $returnValue = $result.GetType().GetProperty('ReturnValue').GetValue($result)
+        if ($null -ne $returnValue) { $values.ReturnValue = $returnValue.Value }
         foreach ($parameter in $outProperty.GetValue($result)) {
             $values[$parameter.Name] = $parameter.Value
+        }
+    }
+    else {
+        foreach ($property in $result.PSObject.Properties) {
+            if ($property.Name -ne 'PSComputerName') { $values[$property.Name] = $property.Value }
         }
     }
     [pscustomobject]$values

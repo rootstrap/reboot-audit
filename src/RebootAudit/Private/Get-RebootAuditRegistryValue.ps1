@@ -30,7 +30,7 @@ function Get-RebootAuditRegistryValue {
     $field = @{ DWord = 'uValue'; String = 'sValue'; MultiString = 'sValue' }[$Type]
     $arguments = @{ hDefKey = [uint32]2147483650; sSubKeyName = $Key; sValueName = $Name }
     $result = Invoke-RebootAuditCimMethod -CimSession $CimSession -Namespace 'root/default' -ClassName 'StdRegProv' -MethodName $method -Arguments $arguments -OperationTimeoutSec $OperationTimeoutSec
-    if ($null -eq $result -or $null -eq $result.ReturnValue) { return $null }
+    if ($null -eq $result -or $null -eq $result.ReturnValue) { throw "StdRegProv.$method returned no result for HKLM\$Key\$Name." }
     $code = [int]$result.ReturnValue
     if ($code -eq 1 -or $code -eq 2) { return $null }
     if ($code -ne 0) { throw "StdRegProv.$method failed for HKLM\$Key\$Name (return value $code)." }

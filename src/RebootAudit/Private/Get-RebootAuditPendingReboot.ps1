@@ -10,8 +10,9 @@ function Get-RebootAuditPendingReboot {
         - PendingComputerRename: ActiveComputerName differs from the configured ComputerName.
         - PendingDomainJoin: Netlogon JoinDomain or AvoidSpnSet key exists.
         - ConfigMgrRebootPending: CCM_ClientUtilities.DetermineIfRebootPending ($null without a ConfigMgr client).
-        RebootPending is $true if any signal is $true. RebootPendingSince is the first successful
-        Windows Update installation (WindowsUpdateClient event 19) after the last boot, when one exists.
+        RebootPending is $true if any signal is $true. When the CBS or Windows Update signal is set,
+        RebootPendingSince is the first WindowsUpdateClient event 21 ("Restart Required") after the
+        last boot, when one was logged; otherwise it stays $null.
     #>
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -78,16 +79,17 @@ function Get-RebootAuditPendingReboot {
     elseif ($core -contains $null) { $data.RebootPending = $null }
     else { $data.RebootPending = $false }
 
-    if ($data.RebootPending -eq $true -and $null -ne $LastBootUpTime) {
-        $installs = Invoke-RebootAuditSafely -Label 'WindowsUpdateClient 19 events' -Problem $Problem -ScriptBlock {
-            , @(Get-RebootAuditEventLogEntry @cim -SourceName 'Microsoft-Windows-WindowsUpdateClient' -EventCode 19 -After $LastBootUpTime)
+    $updatePending = $data.CbsRebootPending -eq $true -or $data.WindowsUpdateRebootRequired -eq $true
+    if ($updatePending -and $null -ne $LastBootUpTime) {
+        $restartRequired = Invoke-RebootAuditSafely -Label 'WindowsUpdateClient 21 events' -Problem $Problem -ScriptBlock {
+            , @(Get-RebootAuditEventLogEntry @cim -SourceName 'Microsoft-Windows-WindowsUpdateClient' -EventCode 21 -After $LastBootUpTime)
         }
-        $times = @($installs | Where-Object { $null -ne $_ } | ForEach-Object {
+        $times = @($restartRequired | Where-Object { $null -ne $_ } | ForEach-Object {
                 ConvertTo-RebootAuditUtc -Value (Get-RebootAuditPropertyValue -InputObject $_ -Name 'TimeGenerated')
             } | Where-Object { $null -ne $_ } | Sort-Object)
         if ($times.Count -gt 0) {
             $data.RebootPendingSince = $times[0]
-            $data.RebootPendingSinceSource = 'WindowsUpdateClient/19'
+            $data.RebootPendingSinceSource = 'WindowsUpdateClient/21'
         }
     }
 

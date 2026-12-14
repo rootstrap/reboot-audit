@@ -383,17 +383,29 @@ Describe 'Get-RebootAuditHostState (single host collector)' {
             $state.Message | Should -BeLike '*PendingFileRenameOperations: Access denied*'
         }
 
-        It 'derives the earliest pending time from Windows Update installs since the last boot' {
+        It 'derives the earliest pending time from Windows Update "Restart Required" events since the last boot' {
             $script:Keys = @('SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
             $first = [datetime]::UtcNow.AddDays(-20)
             $script:Events['Microsoft-Windows-WindowsUpdateClient'] = @(
-                Get-TestEvent -Time ([datetime]::UtcNow.AddDays(-3)) -EventCode 19 -SourceName 'Microsoft-Windows-WindowsUpdateClient'
-                Get-TestEvent -Time $first -EventCode 19 -SourceName 'Microsoft-Windows-WindowsUpdateClient'
-                Get-TestEvent -Time ([datetime]::UtcNow.AddDays(-50)) -EventCode 19 -SourceName 'Microsoft-Windows-WindowsUpdateClient'
+                Get-TestEvent -Time ([datetime]::UtcNow.AddDays(-3)) -EventCode 21 -SourceName 'Microsoft-Windows-WindowsUpdateClient'
+                Get-TestEvent -Time $first -EventCode 21 -SourceName 'Microsoft-Windows-WindowsUpdateClient'
+                Get-TestEvent -Time ([datetime]::UtcNow.AddDays(-25)) -EventCode 19 -SourceName 'Microsoft-Windows-WindowsUpdateClient'
+                Get-TestEvent -Time ([datetime]::UtcNow.AddDays(-50)) -EventCode 21 -SourceName 'Microsoft-Windows-WindowsUpdateClient'
             )
             $state = Invoke-TestCollector
             $state.RebootPendingSince | Should -Be $first
-            $state.RebootPendingSinceSource | Should -Be 'WindowsUpdateClient/19'
+            $state.RebootPendingSinceSource | Should -Be 'WindowsUpdateClient/21'
+        }
+
+        It 'does not guess a pending time for signals other than CBS or Windows Update' {
+            $script:Registry['SYSTEM\CurrentControlSet\Control\ComputerName\ComputerName|ComputerName'] = 'PC1-NEW'
+            $script:Events['Microsoft-Windows-WindowsUpdateClient'] = @(
+                Get-TestEvent -Time ([datetime]::UtcNow.AddDays(-3)) -EventCode 21 -SourceName 'Microsoft-Windows-WindowsUpdateClient'
+            )
+            $state = Invoke-TestCollector
+            $state.RebootPending | Should -BeTrue
+            $state.RebootPendingSince | Should -BeNullOrEmpty
+            Should -Invoke -ModuleName RebootAudit -CommandName Get-RebootAuditEventLogEntry -ParameterFilter { $SourceName -eq 'Microsoft-Windows-WindowsUpdateClient' } -Times 0 -Exactly
         }
     }
 
@@ -601,6 +613,51 @@ Describe 'Get-RebootState' {
     }
 }
 
+Describe 'StdRegProv registry wrappers' {
+    It 'Get-RebootAuditRegistryValue returns the value for return code 0' {
+        Mock -ModuleName RebootAudit -CommandName Invoke-RebootAuditCimMethod -MockWith { [pscustomobject]@{ ReturnValue = 0; uValue = 4602 } }
+        InModuleScope RebootAudit { Get-RebootAuditRegistryValue -Key 'SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name 'UBR' -Type 'DWord' } | Should -Be 4602
+        Should -Invoke -ModuleName RebootAudit -CommandName Invoke-RebootAuditCimMethod -ParameterFilter {
+            $Namespace -eq 'root/default' -and $ClassName -eq 'StdRegProv' -and $MethodName -eq 'GetDWORDValue' -and
+            $Arguments.hDefKey -eq 2147483650 -and $Arguments.sValueName -eq 'UBR'
+        } -Times 1 -Exactly
+    }
+
+    It 'Get-RebootAuditRegistryValue reads <Type> values from <Method>' -ForEach @(
+        @{ Type = 'String'; Method = 'GetStringValue'; Field = 'sValue'; Value = 'PC1' }
+        @{ Type = 'MultiString'; Method = 'GetMultiStringValue'; Field = 'sValue'; Value = @('a', 'b') }
+    ) {
+        $script:Reply = [pscustomobject]@{ ReturnValue = 0 }
+        $script:Reply | Add-Member -NotePropertyName $Field -NotePropertyValue $Value
+        Mock -ModuleName RebootAudit -CommandName Invoke-RebootAuditCimMethod -MockWith { $script:Reply }
+        $result = InModuleScope RebootAudit -Parameters @{ Type = $Type } { param($Type) Get-RebootAuditRegistryValue -Key 'K' -Name 'N' -Type $Type }
+        $result | Should -Be $Value
+        Should -Invoke -ModuleName RebootAudit -CommandName Invoke-RebootAuditCimMethod -ParameterFilter { $MethodName -eq $Method } -Times 1 -Exactly
+    }
+
+    It 'returns $null / $false for a missing key or value (return code <Code>)' -ForEach @(@{ Code = 1 }, @{ Code = 2 }) {
+        $script:Code = $Code
+        Mock -ModuleName RebootAudit -CommandName Invoke-RebootAuditCimMethod -MockWith { [pscustomobject]@{ ReturnValue = $script:Code } }
+        InModuleScope RebootAudit { Get-RebootAuditRegistryValue -Key 'K' -Name 'N' -Type 'DWord' } | Should -BeNullOrEmpty
+        InModuleScope RebootAudit { Test-RebootAuditRegistryKey -Key 'K' } | Should -BeFalse
+    }
+
+    It 'Test-RebootAuditRegistryKey returns $true when EnumKey succeeds' {
+        Mock -ModuleName RebootAudit -CommandName Invoke-RebootAuditCimMethod -MockWith { [pscustomobject]@{ ReturnValue = 0; sNames = @() } }
+        InModuleScope RebootAudit { Test-RebootAuditRegistryKey -Key 'K' } | Should -BeTrue
+        Should -Invoke -ModuleName RebootAudit -CommandName Invoke-RebootAuditCimMethod -ParameterFilter { $MethodName -eq 'EnumKey' } -Times 1 -Exactly
+    }
+
+    It 'throws on access denied (5) or no result, so the signal becomes unknown' {
+        Mock -ModuleName RebootAudit -CommandName Invoke-RebootAuditCimMethod -MockWith { [pscustomobject]@{ ReturnValue = 5 } }
+        { InModuleScope RebootAudit { Get-RebootAuditRegistryValue -Key 'K' -Name 'N' -Type 'DWord' } } | Should -Throw '*return value 5*'
+        { InModuleScope RebootAudit { Test-RebootAuditRegistryKey -Key 'K' } } | Should -Throw '*return value 5*'
+        Mock -ModuleName RebootAudit -CommandName Invoke-RebootAuditCimMethod -MockWith { }
+        { InModuleScope RebootAudit { Get-RebootAuditRegistryValue -Key 'K' -Name 'N' -Type 'DWord' } } | Should -Throw '*no result*'
+        { InModuleScope RebootAudit { Test-RebootAuditRegistryKey -Key 'K' } } | Should -Throw '*no result*'
+    }
+}
+
 Describe 'Invoke-RebootAuditParallel (real runspaces)' {
     It 'runs every item inside the module scope, in parallel' {
         $modulePath = Join-Path -Path $PSScriptRoot -ChildPath '../src/RebootAudit/RebootAudit.psd1'
@@ -617,8 +674,8 @@ Describe 'Invoke-RebootAuditParallel (real runspaces)' {
 
     It 'stops an item that exceeds the timeout and still returns the others' {
         $results = InModuleScope RebootAudit {
-            $block = { param($InputObject) if ($InputObject -eq 'slow') { Start-Sleep -Seconds 30 }; "$InputObject done" }
-            Invoke-RebootAuditParallel -InputObject @('slow', 'fast') -ScriptBlock $block -ThrottleLimit 2 -TimeoutSeconds 2
+            $block = { param($InputObject) if ($InputObject -eq 'slow') { Start-Sleep -Seconds 120 }; "$InputObject done" }
+            Invoke-RebootAuditParallel -InputObject @('slow', 'fast') -ScriptBlock $block -ThrottleLimit 2 -TimeoutSeconds 8
         }
         $slow = $results | Where-Object { $_.InputObject -eq 'slow' }
         $fast = $results | Where-Object { $_.InputObject -eq 'fast' }
@@ -629,11 +686,11 @@ Describe 'Invoke-RebootAuditParallel (real runspaces)' {
 
     It 'starts the timeout clock when an item starts, not while it is queued' {
         $results = InModuleScope RebootAudit {
-            $block = { param($InputObject) Start-Sleep -Milliseconds 1500; $InputObject }
-            Invoke-RebootAuditParallel -InputObject @(1, 2, 3) -ScriptBlock $block -ThrottleLimit 1 -TimeoutSeconds 3
+            $block = { param($InputObject) Start-Sleep -Seconds 2; $InputObject }
+            Invoke-RebootAuditParallel -InputObject @(1, 2, 3, 4) -ScriptBlock $block -ThrottleLimit 1 -TimeoutSeconds 6
         }
         @($results | Where-Object { $_.TimedOut }).Count | Should -Be 0
-        @($results.Output | Sort-Object) | Should -Be @(1, 2, 3)
+        @($results.Output | Sort-Object) | Should -Be @(1, 2, 3, 4)
     }
 
     It 'reports an item that throws as an error' {
@@ -646,6 +703,16 @@ Describe 'Invoke-RebootAuditParallel (real runspaces)' {
 }
 
 Describe 'Get-RebootState on a real Windows machine' -Skip:($env:OS -ne 'Windows_NT') {
+    It 'reads real registry values and keys through StdRegProv' {
+        InModuleScope RebootAudit {
+            Get-RebootAuditRegistryValue -Key 'SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name 'CurrentBuildNumber' -Type 'String' | Should -Match '^\d+$'
+            Get-RebootAuditRegistryValue -Key 'SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name 'NoSuchValue-RebootAudit' -Type 'DWord' | Should -BeNullOrEmpty
+            Get-RebootAuditRegistryValue -Key 'SOFTWARE\NoSuchKey-RebootAudit' -Name 'X' -Type 'String' | Should -BeNullOrEmpty
+            Test-RebootAuditRegistryKey -Key 'SOFTWARE\Microsoft' | Should -BeTrue
+            Test-RebootAuditRegistryKey -Key 'SOFTWARE\NoSuchKey-RebootAudit' | Should -BeFalse
+        }
+    }
+
     It 'collects the local machine' {
         $state = Get-RebootState -HistoryDays 7 -TimeoutSeconds 600
         $state.Status | Should -Be 'OK' -Because $state.Message
@@ -653,5 +720,9 @@ Describe 'Get-RebootState on a real Windows machine' -Skip:($env:OS -ne 'Windows
         $state.LastBootUpTime | Should -BeOfType ([datetime])
         $state.OSBuildNumber | Should -Not -BeNullOrEmpty
         $state.ColdBootCount | Should -Not -BeNullOrEmpty
+        $state.OSUBR | Should -Not -BeNullOrEmpty
+        $state.PendingComputerRename | Should -BeOfType ([bool])
+        $state.CbsRebootPending | Should -BeOfType ([bool])
+        $state.WindowsUpdateRebootRequired | Should -BeOfType ([bool])
     }
 }

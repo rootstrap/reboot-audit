@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint and tests
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Package and attach to the GitHub release
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag matches the manifest version
+        run: |
+          $version = (Import-PowerShellDataFile -Path ./src/RebootAudit/RebootAudit.psd1).ModuleVersion
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -ne "v$version") { throw "Tag '$tag' does not match the manifest version 'v$version'." }
+      - name: Package the module
+        run: ./build.ps1 -Task Package -OutputPath ./out
+      - name: Create the release or update its assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $assets = @(Get-ChildItem -Path ./out -File | ForEach-Object { $_.FullName })
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @assets --clobber --repo $env:GITHUB_REPOSITORY
+          }
+          else {
+            gh release create $env:TAG @assets --title "RebootAudit $env:TAG" --generate-notes --verify-tag --repo $env:GITHUB_REPOSITORY
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh release failed with exit code $LASTEXITCODE." }

@@ -1,0 +1,5 @@
+# One computer name per line (NetBIOS, FQDN or IP). Lines starting with '#' are ignored.
+# A CSV file with a ComputerName, Name or DnsHostName column works too.
+WS-ACCT-01
+WS-ACCT-02.contoso.com
+WS-SALES-07

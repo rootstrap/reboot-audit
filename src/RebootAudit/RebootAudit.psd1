@@ -1,6 +1,6 @@
 @{
     RootModule           = 'RebootAudit.psm1'
-    ModuleVersion        = '0.0.1'
+    ModuleVersion        = '0.1.0'
     GUID                 = '66dbccd6-f0fb-40ed-8db2-db6a2233ecab'
     Author               = 'Rootstrap'
     CompanyName          = 'Rootstrap'
@@ -24,9 +24,10 @@
     AliasesToExport      = @()
     PrivateData          = @{
         PSData = @{
-            Tags       = @('Windows', 'FastStartup', 'Reboot', 'Audit', 'Security', 'Patching')
-            LicenseUri = 'https://github.com/rootstrap/reboot-audit/blob/main/LICENSE'
-            ProjectUri = 'https://github.com/rootstrap/reboot-audit'
+            Tags         = @('Windows', 'FastStartup', 'Hiberboot', 'Reboot', 'PendingReboot', 'Uptime', 'Audit', 'Security', 'Patching', 'Compliance', 'PSEdition_Desktop', 'PSEdition_Core')
+            LicenseUri   = 'https://github.com/rootstrap/reboot-audit/blob/main/LICENSE'
+            ProjectUri   = 'https://github.com/rootstrap/reboot-audit'
+            ReleaseNotes = 'https://github.com/rootstrap/reboot-audit/blob/main/CHANGELOG.md'
         }
     }
 }

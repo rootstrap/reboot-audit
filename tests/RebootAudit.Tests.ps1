@@ -14,10 +14,27 @@ Describe 'RebootAudit module' {
         { Test-ModuleManifest -Path $script:ManifestPath -ErrorAction Stop } | Should -Not -Throw
     }
 
-    It 'is version 0.0.1 and requires PowerShell 5.1' {
+    It 'is version 0.1.0 and requires PowerShell 5.1' {
         $manifest = Test-ModuleManifest -Path $script:ManifestPath
-        $manifest.Version | Should -Be ([version]'0.0.1')
+        $manifest.Version | Should -Be ([version]'0.1.0')
         $manifest.PowerShellVersion | Should -Be ([version]'5.1')
+    }
+
+    It 'has the PowerShell Gallery metadata' {
+        $psData = (Import-PowerShellDataFile -Path $script:ManifestPath).PrivateData.PSData
+        $psData.ProjectUri | Should -Be 'https://github.com/rootstrap/reboot-audit'
+        $psData.LicenseUri | Should -Be 'https://github.com/rootstrap/reboot-audit/blob/main/LICENSE'
+        $psData.ReleaseNotes | Should -Not -BeNullOrEmpty
+        @($psData.Tags) | Should -Contain 'FastStartup'
+        @($psData.Tags) | Should -Contain 'PSEdition_Desktop'
+        @($psData.Tags) | Should -Contain 'PSEdition_Core'
+        foreach ($tag in $psData.Tags) { $tag | Should -Match '^[A-Za-z0-9_.-]+$' }
+    }
+
+    It 'has a description and author for the Gallery' {
+        $manifest = Test-ModuleManifest -Path $script:ManifestPath
+        $manifest.Description | Should -Not -BeNullOrEmpty
+        $manifest.Author | Should -Be 'Rootstrap'
     }
 
     It 'imports' {
@@ -44,7 +61,7 @@ Describe 'Get-RebootAuditInfo' {
     It 'reports the module name, version and read-only mode' {
         $info = Get-RebootAuditInfo
         $info.Name | Should -Be 'RebootAudit'
-        $info.Version | Should -Be ([version]'0.0.1')
+        $info.Version | Should -Be ([version]'0.1.0')
         $info.ReadOnly | Should -BeTrue
     }
 }

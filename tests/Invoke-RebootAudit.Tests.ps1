@@ -156,7 +156,11 @@ Describe 'Invoke-RebootAudit' {
     Context 'JSON' {
         It 'contains run metadata, the summary and the full risk and state per host' {
             $result = Invoke-RebootAudit -OutputPath $script:Out
-            $json = Get-Content -LiteralPath $result.JsonPath -Raw | ConvertFrom-Json
+            $raw = Get-Content -LiteralPath $result.JsonPath -Raw
+            # Arrays must stay plain JSON arrays on 5.1 too (not {"value": [...], "Count": n}).
+            $raw | Should -Not -Match '"Count"\s*:'
+            $json = $raw | ConvertFrom-Json
+            $json.Summary.TopOffenders[0].ComputerName | Should -Be 'STALE'
             $json.Tool | Should -Be 'RebootAudit'
             $json.SchemaVersion | Should -Be 1
             $json.Run.PendingRebootDays | Should -Be 7
@@ -257,6 +261,8 @@ Import-Module -Name '$manifest' -Force
 Invoke-RebootAudit -OutputPath '$($script:Out)' -FailOn Low
 Write-Output 'not reached'
 "@
+            # Windows PowerShell 5.1 turns redirected native stderr into an error under 'Stop'.
+            $ErrorActionPreference = 'Continue'
             $output = & $pwsh -NoProfile -NonInteractive -File $script 2>&1 | Out-String
             $LASTEXITCODE | Should -Be 1
             $output | Should -Not -Match 'not reached'

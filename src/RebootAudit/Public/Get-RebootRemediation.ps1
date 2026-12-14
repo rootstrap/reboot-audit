@@ -42,12 +42,11 @@ function Get-RebootRemediation {
 # --- Detection script (exit 1 = Fast Startup on, remediation needed) ---
 $policy = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' -Name HiberbootEnabled -ErrorAction SilentlyContinue).HiberbootEnabled
 $local = (Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name HiberbootEnabled -ErrorAction SilentlyContinue).HiberbootEnabled
-if ($null -ne $policy) { $effective = $policy } else { $effective = $local }
-if ($effective -eq 0) { Write-Output 'Fast Startup is off.'; exit 0 }
+if ($policy -ne 1 -and $local -eq 0) { Write-Output 'Fast Startup is off.'; exit 0 }
 Write-Output "Fast Startup is on (policy=$policy, local=$local)."
 exit 1
 
-# --- Remediation script (sets the local value; a policy value still wins) ---
+# --- Remediation script (sets the local value; a policy value of 1 still forces Fast Startup on) ---
 Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name HiberbootEnabled -Value 0 -Type DWord
 Write-Output 'HiberbootEnabled set to 0. The next Shut down is a full shutdown.'
 '@
@@ -66,9 +65,9 @@ powercfg /hibernate off
             Setting    = 'Computer Configuration > Administrative Templates > System > Shutdown > Require use of fast startup'
             Value      = 'Disabled'
             Guidance   = [string[]]@(
-                "Disabled writes the policy value HiberbootEnabled = 0 under $policyKey, which overrides the local setting (RebootAudit reports it as HiberbootPolicy = 0).",
-                'Microsoft''s help text says that when the policy is disabled or not configured the local setting is used, so confirm the result with Invoke-RebootAudit; if hosts still show FastStartupEnabled, also deploy the Registry value below (Group Policy Preferences) or use powercfg /h off.',
-                'Computer policy is applied at startup and Fast Startup skips that, so hosts pick the change up after their next real Restart (or gpupdate /target:computer), not after Shut down.',
+                'Microsoft''s explain text: when this policy is disabled or not configured, the local setting is used. Disabled stops the policy from forcing Fast Startup on (Enabled forces it on), but on its own it may leave the local setting on.',
+                'So pair it with the Registry value below (deployed with Group Policy Preferences) or powercfg /h off, and confirm the result with Invoke-RebootAudit (FastStartupEnabled, HiberbootEnabled, HiberbootPolicy).',
+                'Policy registry settings apply at the next background refresh (or gpupdate /target:computer); the Fast Startup change itself takes effect at the next shutdown.',
                 'Pilot on a test OU first. Not Configured leaves the choice to each machine.'
             )
             Sample     = ''
@@ -107,7 +106,7 @@ powercfg /hibernate off
             Value      = '0'
             Guidance   = [string[]]@(
                 '0 = Fast Startup off, 1 = on (the "Turn on fast startup" checkbox in Power Options).',
-                "The policy value $policyKey\HiberbootEnabled wins when it is present: 1 forces Fast Startup on, 0 forces it off.",
+                "The policy value $policyKey\HiberbootEnabled = 1 (GPO Require use of fast startup = Enabled) forces Fast Startup on whatever the local value says; remove that first.",
                 'Deploy with Group Policy Preferences (Computer Configuration > Preferences > Windows Settings > Registry, action Update) or the reg.exe sample below. Takes effect at the next shutdown.'
             )
             Sample     = $registrySample.Trim()

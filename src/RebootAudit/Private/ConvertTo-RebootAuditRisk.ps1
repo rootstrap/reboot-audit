@@ -75,6 +75,10 @@ function ConvertTo-RebootAuditRisk {
     # Effective uptime: time since the last real (cold) boot or restart.
     # $restartBy is the latest time the last real restart can have happened.
     $restartBy = $null
+    # No boot event at all while LastBootUpTime is inside the window means the log did not keep
+    # them (e.g. the System log wrapped), so treat the boot history as unreadable.
+    $logCovered = $null -ne $coldCount -and $null -ne $risk.HistoryDays -and
+        -not ($risk.BootCount -eq 0 -and $null -ne $lastBoot -and $lastBoot -gt $now.AddDays(-[double]$risk.HistoryDays))
     if ($null -ne $lastCold) {
         $restartBy = $lastCold
         $risk.LastRealRestart = $lastCold
@@ -82,7 +86,7 @@ function ConvertTo-RebootAuditRisk {
         $risk.EffectiveUptimeIsMinimum = $false
         $risk.EffectiveUptimeSource = 'ColdBootEvent'
     }
-    elseif ($null -ne $coldCount -and $null -ne $risk.HistoryDays) {
+    elseif ($logCovered) {
         # Boot events were read but none was a cold boot: the last real restart is older than the window.
         $minimum = [double]$risk.HistoryDays
         if ($null -ne $risk.ReportedUptimeDays -and $risk.ReportedUptimeDays -gt $minimum) { $minimum = $risk.ReportedUptimeDays }
@@ -105,7 +109,9 @@ function ConvertTo-RebootAuditRisk {
     }
     # InstalledOn is a date without a time, so only a later calendar day counts.
     if ($null -ne $hotfixOn -and $null -ne $restartBy) {
-        $risk.PatchedButNotRebooted = $hotfixOn.Date -gt $restartBy.Date
+        $patched = $hotfixOn.Date -gt $restartBy.Date
+        # With only a minimum uptime, an older hotfix may or may not predate the real restart.
+        if ($patched -or $risk.EffectiveUptimeIsMinimum -ne $true) { $risk.PatchedButNotRebooted = $patched }
     }
 
     $risk.PendingReboot = & $get 'RebootPending'

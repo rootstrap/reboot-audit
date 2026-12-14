@@ -88,6 +88,17 @@ Describe 'Measure-RebootRisk' {
             $risk.EffectiveUptimeIsMinimum | Should -BeTrue
         }
 
+        It 'treats an empty boot history with a recent LastBootUpTime as unreadable (log wrapped)' {
+            $off = Get-TestRisk -Data @{ LastBootUpTime = $script:Now.AddDays(-5); LastColdBoot = $null; ColdBootCount = 0; LatestHotFixInstalledOn = $script:Now.Date.AddDays(-2) }
+            $off.EffectiveUptimeSource | Should -Be 'LastBootUpTime'
+            $off.EffectiveUptimeDays | Should -Be 5
+            $off.NoRealRestartInDays | Should -BeFalse
+            $off.Severity | Should -Not -Be 'High'
+            $on = Get-TestRisk -Data @{ FastStartupEnabled = $true; LastBootUpTime = $script:Now.AddDays(-5); LastColdBoot = $null; ColdBootCount = 0 }
+            $on.EffectiveUptimeDays | Should -BeNullOrEmpty
+            $on.NoRealRestartInDays | Should -BeNullOrEmpty
+        }
+
         It 'falls back to LastBootUpTime when events are unreadable and Fast Startup is off' {
             $risk = Get-TestRisk -Data @{ LastBootUpTime = $script:Now.AddDays(-30); LastColdBoot = $null; ColdBootCount = $null }
             $risk.EffectiveUptimeDays | Should -Be 30
@@ -188,9 +199,15 @@ Describe 'Measure-RebootRisk' {
         }
 
         It 'PatchedButNotRebooted is set when no cold boot was logged since before the hotfix' {
-            $risk = Get-TestRisk -Data @{ LastColdBoot = $null; ColdBootCount = 0; LatestHotFixInstalledOn = $script:Now.Date.AddDays(-4) }
+            $risk = Get-TestRisk -Data @{ LastColdBoot = $null; ColdBootCount = 0; FastStartupBootCount = 4; LatestHotFixInstalledOn = $script:Now.Date.AddDays(-4) }
             $risk.PatchedButNotRebooted | Should -BeTrue
             $risk.Severity | Should -Be 'High'
+        }
+
+        It 'PatchedButNotRebooted is $null when the hotfix is older than a minimum uptime' {
+            $risk = Get-TestRisk -Data @{ LastColdBoot = $null; ColdBootCount = 0; FastStartupBootCount = 4; LatestHotFixInstalledOn = $script:Now.Date.AddDays(-70) }
+            $risk.EffectiveUptimeIsMinimum | Should -BeTrue
+            $risk.PatchedButNotRebooted | Should -BeNullOrEmpty
         }
 
         It 'NoRealRestartInDays with PendingReboot is High' {

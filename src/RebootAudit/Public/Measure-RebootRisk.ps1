@@ -11,7 +11,9 @@ function Measure-RebootRisk {
         - EffectiveUptimeSource 'ColdBootEvent': from the newest cold boot event.
         - 'NoColdBootInHistory': events were read but none in the HistoryDays window was a cold boot.
           EffectiveUptimeDays is then a minimum (EffectiveUptimeIsMinimum = $true): the larger of
-          HistoryDays and the reported uptime.
+          HistoryDays and the reported uptime. This assumes the System log covers the window: when
+          no boot event at all was found although LastBootUpTime is inside the window, the events
+          are treated as unreadable (next rule).
         - 'LastBootUpTime': events could not be read and Fast Startup is off, so the reported boot is real.
         - Otherwise EffectiveUptimeDays is $null.
         ReportedUptimeDays (from LastBootUpTime) is kept for comparison.
@@ -24,7 +26,8 @@ function Measure-RebootRisk {
           start is RebootPendingSince, or else the newest hotfix install date when the host was
           patched but not restarted; with neither the flag is $null.
         - NoRealRestartInDays: EffectiveUptimeDays is more than -NoRealRestartDays.
-        - PatchedButNotRebooted: the newest hotfix was installed on a later day than the last real restart.
+        - PatchedButNotRebooted: the newest hotfix was installed on a later day than the last real restart
+          ($null when only a minimum uptime is known and the hotfix is older than that).
         Flags lists the risk flags that are $true (HibernateDisabled is not a risk).
 
         Severity:

@@ -10,6 +10,7 @@
     CompatiblePSEditions = @('Desktop', 'Core')
     FunctionsToExport    = @(
         'Get-RebootAuditInfo'
+        'Get-RebootAuditTarget'
     )
     CmdletsToExport      = @()
     VariablesToExport    = @()

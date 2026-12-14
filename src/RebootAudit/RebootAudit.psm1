@@ -8,7 +8,11 @@ foreach ($file in @($private + $public)) {
 }
 
 Export-ModuleMember -Function @(
+    'Compare-RebootRiskBaseline',
+    'Export-RebootRiskBaseline',
     'Get-RebootAuditInfo',
     'Get-RebootAuditTarget',
-    'Get-RebootState'
+    'Get-RebootRiskSummary',
+    'Get-RebootState',
+    'Measure-RebootRisk'
 )

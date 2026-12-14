@@ -11,6 +11,7 @@
     FunctionsToExport    = @(
         'Get-RebootAuditInfo'
         'Get-RebootAuditTarget'
+        'Get-RebootState'
     )
     CmdletsToExport      = @()
     VariablesToExport    = @()

@@ -9,5 +9,6 @@ foreach ($file in @($private + $public)) {
 
 Export-ModuleMember -Function @(
     'Get-RebootAuditInfo',
-    'Get-RebootAuditTarget'
+    'Get-RebootAuditTarget',
+    'Get-RebootState'
 )
